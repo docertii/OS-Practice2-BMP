@@ -10,7 +10,7 @@
 #include <string>
 #include <stdexcept>
 struct Image {
- int w=0,h=0; std::vector<DWORD> rgb; std::vector<unsigned char> opaque;
+ int w=0,h=0; std::vector<DWORD> rgb; std::vector<unsigned char> opaque, fillMask;
  RECT bounds{}; DWORD fill=0;
  void mask(){
   std::map<DWORD,size_t> counts;
@@ -24,6 +24,7 @@ struct Image {
   for(int y=0;y<h;y++)for(int x=0;x<w;x++)if(opaque[y*w+x]){bounds.left=std::min(bounds.left,LONG(x));bounds.top=std::min(bounds.top,LONG(y));bounds.right=std::max(bounds.right,LONG(x+1));bounds.bottom=std::max(bounds.bottom,LONG(y+1));counts[rgb[y*w+x]]++;}
   if(counts.empty())throw std::runtime_error("empty");
   fill=std::max_element(counts.begin(),counts.end(),[](auto a,auto b){return a.second<b.second;})->first;
+  fillMask.resize(rgb.size());for(size_t i=0;i<rgb.size();i++)fillMask[i]=opaque[i]&&rgb[i]==fill;
  }
 };
 Image img;int dx=0,dy=0;bool dragging=false;POINT last{};std::wstring filename;
@@ -42,7 +43,7 @@ void load(HWND win,const wchar_t* path){
 }
 void open(HWND w){wchar_t file[32768]{};OPENFILENAMEW of{sizeof of};of.hwndOwner=w;of.lpstrFilter=L"Изображение BMP\0*.bmp\0\0";of.lpstrFile=file;of.nMaxFile=32768;of.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST;if(GetOpenFileNameW(&of))load(w,file);}
 bool hit(HWND w,int x,int y){if(img.rgb.empty())return false;POINT p=origin(w);x=x-p.x+img.bounds.left;y=y-p.y+img.bounds.top;return x>=0&&y>=0&&x<img.w&&y<img.h&&img.opaque[y*img.w+x];}
-void color(HWND w){static COLORREF custom[16]{};CHOOSECOLORW c{sizeof c};c.hwndOwner=w;c.lpCustColors=custom;c.Flags=CC_FULLOPEN|CC_RGBINIT;c.rgbResult=RGB((img.fill>>16)&255,(img.fill>>8)&255,img.fill&255);if(ChooseColorW(&c)){DWORD newColor=(GetRValue(c.rgbResult)<<16)|(GetGValue(c.rgbResult)<<8)|GetBValue(c.rgbResult);for(size_t i=0;i<img.rgb.size();i++)if(img.opaque[i]&&img.rgb[i]==img.fill)img.rgb[i]=newColor;img.fill=newColor;InvalidateRect(w,nullptr,FALSE);}}
+void color(HWND w){static COLORREF custom[16]{};CHOOSECOLORW c{sizeof c};c.hwndOwner=w;c.lpCustColors=custom;c.Flags=CC_FULLOPEN|CC_RGBINIT;c.rgbResult=RGB((img.fill>>16)&255,(img.fill>>8)&255,img.fill&255);if(ChooseColorW(&c)){DWORD newColor=(GetRValue(c.rgbResult)<<16)|(GetGValue(c.rgbResult)<<8)|GetBValue(c.rgbResult);for(size_t i=0;i<img.rgb.size();i++)if(img.fillMask[i])img.rgb[i]=newColor;img.fill=newColor;InvalidateRect(w,nullptr,FALSE);}}
 LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){switch(m){
  case WM_COMMAND:if(LOWORD(a)==1)open(w);if(LOWORD(a)==2){dx=dy=0;InvalidateRect(w,nullptr,FALSE);}return 0;
  case WM_KEYDOWN:if(a=='O'&&(GetKeyState(VK_CONTROL)&0x8000))open(w);if(a==VK_HOME){dx=dy=0;InvalidateRect(w,nullptr,FALSE);}return 0;
